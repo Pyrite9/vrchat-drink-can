@@ -28,6 +28,14 @@ namespace Pyrite9.DrinkCan
         [Tooltip("Expression Menu labels (applied at build) and inspector text.")]
         public DrinkCanMenuLanguage menuLanguage = DrinkCanMenuLanguage.English;
 
+        // menu install place (0.2.0, Kit MenuInstall): both empty = the Expression Menu root, as before.
+        // installTo holds a VRCExpressionsMenu, typed ScriptableObject so this runtime assembly needs no VRC SDK3A reference
+        // (adding one broke a fresh overwrite import once — Pulse Watch 0.1.3); the inspector only takes Expression Menus
+        [Tooltip("The Expression Menu (VRCExpressionsMenu) the 'Drink Can' submenu goes in. Empty: the root. Pick it in the inspector's avatar menu.")]
+        public ScriptableObject installTo;
+        [Tooltip("Or an object with an MA Menu Item submenu (Submenu Source: Children) in this avatar — the 'Drink Can' submenu goes in it. Used before Install to.")]
+        public GameObject installToObject;
+
         [Header("Size")]
         public DrinkCanSizePreset sizePreset = DrinkCanSizePreset.Can350;
         [Range(DrinkCanShape.MinHeightMm, DrinkCanShape.MaxHeightMm)] public float heightMm = 122f;

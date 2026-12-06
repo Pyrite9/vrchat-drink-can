@@ -14,9 +14,14 @@
 //     hand     : grip fitted to the skin and a holding hand pose (DrinkCanGripFit) -> Gesture controller (finger mask, weight
 //                raised only while that hand holds the can); off with DrinkCan.gripHandPose
 //     fx/menu  : FX controller (DrinkCanAnimator) via MA Merge Animator, MA Parameters,
-//                MA menu (Take out / Open / Drink / Switch hand, labels in the inspector's menu language)
+//                MA menu (Take out / Open / Drink / Switch hand, labels in the inspector's menu language) — put where the
+//                inspector's MENU says (DrinkCan.installTo / installToObject, Kit KitMenuBuild.Resolve + Place; both empty = the
+//                Expression Menu root, as before 0.2.0)
+//   Transforming, after MA:
+//     menu check: where the 'Drink Can' submenu really is in the built Expression Menu (Kit KitMenuBuild.CheckMenu) — WARN when
+//                it is missing or there twice; added to the log and the build record (Last build)
 //   The DrinkCan settings component is IEditorOnly and dropped by the SDK.
-//   Log: Logs/Pyrite9_DrinkCan_build.txt when the project has a Logs folder. Last build per avatar: DcBuildRecord (Library).
+//   Log: Logs/Pyrite9_DrinkCan_build.txt (Kit KitBuildLog). Last build per avatar: DcBuildRecord (Library).
 #if UNITY_EDITOR
 using System.Collections.Generic;
 using System.IO;
@@ -32,6 +37,7 @@ using VRC.SDK3.Avatars.ScriptableObjects;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDK3.Dynamics.PhysBone.Components;
+using Pyrite9.DrinkCan.Kit;
 using static Pyrite9.DrinkCan.DrinkCanConst;
 
 [assembly: ExportsPlugin(typeof(Pyrite9.DrinkCan.DrinkCanPlugin))]
@@ -48,7 +54,19 @@ namespace Pyrite9.DrinkCan
             InPhase(BuildPhase.Resolving)
                 .BeforePlugin("nadena.dev.modular-avatar")
                 .Run("Build drink can", Build);
+            InPhase(BuildPhase.Transforming)
+                .AfterPlugin("nadena.dev.modular-avatar")
+                .Run("Check where the drink can menu went", CheckMenu);
         }
+
+        // between the two passes, per build (NDMF makes a new one for each BuildContext)
+        public sealed class MenuState
+        {
+            public string Target;               // what KitMenuBuild.Place returned ("" = the root); null = the menu was not placed
+            public DcBuildRecord.Entry Rec;     // this build's record, written again after the menu check
+        }
+
+        const string MenuWhat = "the 'Drink Can' submenu";   // in the log (English)
 
         static void Build(BuildContext ctx)
         {
@@ -63,6 +81,7 @@ namespace Pyrite9.DrinkCan
                 time = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 version = Version,
             };
+            ctx.GetState<MenuState>().Rec = cans.Length > 0 ? rec : null;
             try
             {
                 if (cans.Length > 0) BuildOne(ctx, cans[0], log, rec);
@@ -74,7 +93,7 @@ namespace Pyrite9.DrinkCan
                 DcWarn.Add(null, DcWarn.Id.BuildFailed, e.Message);
             }
             foreach (var c in cans) Object.DestroyImmediate(c);
-            if (Directory.Exists("Logs")) File.AppendAllText(LogPath, log.ToString());
+            KitBuildLog.Write(log.ToString());
             var warns = log.ToString().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("WARN")).ToList();
             foreach (var line in warns) Debug.LogWarning("[Pyrite9 Drink Can] " + line);
             if (cans.Length == 0) return;
@@ -274,7 +293,8 @@ namespace Pyrite9.DrinkCan
                     ps.parameters.Add(pc2);
                 }
 
-            BuildMenu(root, lang, log);
+            var menu = BuildMenu(root, lang, log, out var installer);
+            PlaceMenu(ctx, can, menu, installer, log, rec);
 
             foreach (var o in made.Where(o => o != null && !EditorUtility.IsPersistent(o))) ctx.AssetSaver.SaveAsset(o);
             log.AppendLine($"built: can {shape.diameterMm:0.#} x {shape.heightMm:0.#} mm, sips {can.sips}, spawn hand {(spawnLeft ? "L" : "R")}, menu {can.menuLanguage}, sound open {Mathf.Clamp01(can.openVolume) * 100f:0} % / sip {Mathf.Clamp01(can.sipVolume) * 100f:0} % / landing {Mathf.Clamp01(can.dropVolume) * 100f:0} %, mesh {mesh.vertexCount} verts / {mesh.triangles.Length / 3} tris, {made.Count} assets");
@@ -845,11 +865,11 @@ namespace Pyrite9.DrinkCan
             localOnly = localOnly,
         };
 
-        static void BuildMenu(Transform root, int lang, StringBuilder log)
+        static Transform BuildMenu(Transform root, int lang, StringBuilder log, out ModularAvatarMenuInstaller installer)
         {
             var menu = new GameObject(MenuName(lang)).transform;
             menu.SetParent(root, false);
-            menu.gameObject.AddComponent<ModularAvatarMenuInstaller>();
+            installer = menu.gameObject.AddComponent<ModularAvatarMenuInstaller>();
             var sub = menu.gameObject.AddComponent<ModularAvatarMenuItem>();
             sub.Control = new VRCExpressionsMenu.Control { name = MenuName(lang), type = VRCExpressionsMenu.Control.ControlType.SubMenu, icon = LoadIcon(MenuIconGuid, log) };
             sub.MenuSource = SubmenuSource.Children;
@@ -874,6 +894,75 @@ namespace Pyrite9.DrinkCan
             Item(OpenLabel(lang), VRCExpressionsMenu.Control.ControlType.Button, OpenBtn, false, OpenIconGuid);
             Item(DrinkLabel(lang), VRCExpressionsMenu.Control.ControlType.Button, Drink, true, DrinkIconGuid);
             Item(SwitchHandLabel(lang), VRCExpressionsMenu.Control.ControlType.Toggle, SwapHand, true, SwitchHandIconGuid);
+            return menu;
+        }
+
+        // the menu install place (inspector MENU, Kit MenuInstall): an MA Menu Item submenu (installToObject — an MA Menu Install
+        //   Target pointing at the can's installer goes in as its last child), else a menu asset (installTo — the installer's
+        //   Install to menu), else the root (the installer as it is — the same as before 0.2.0). A pick that can't be used falls
+        //   back with a WARN (Resolve); a picked object deleted since (or under EditorOnly, gone before this pass) is IsMissing.
+        //   installTo is typed ScriptableObject (no SDK3A in the runtime assembly) — anything but an Expression Menu is ignored
+        static void PlaceMenu(BuildContext ctx, DrinkCan can, Transform menu, ModularAvatarMenuInstaller installer, StringBuilder log, DcBuildRecord.Entry rec)
+        {
+            var lines = new StringBuilder();
+            var asset = can.installTo as VRCExpressionsMenu;
+            if (can.installTo != null && asset == null)
+                lines.AppendLine($"WARN Install to ('{can.installTo.name}') is not an Expression Menu (VRCExpressionsMenu) — it is not used");
+            var dest = KitMenuBuild.Resolve(ctx.AvatarRootTransform, can.transform, asset, can.installToObject, KitMenuBuild.IsMissing(can, "installToObject"));
+            var placed = KitMenuBuild.Place(dest, menu, installer, "Drink Can", null, lines) ?? "";
+            lines.AppendLine("menu: install to " + (placed.Length == 0 ? "the root" : placed));
+            Relay(lines, log);
+            rec.menuTarget = placed;
+            ctx.GetState<MenuState>().Target = placed;   // an exception before here leaves it null: the check after MA is skipped
+        }
+
+        // the Kit's lines into the build log; its WARN lines as DcWarn Menu warnings (recorded with a key, English text)
+        static void Relay(StringBuilder from, StringBuilder log)
+        {
+            foreach (var line in from.ToString().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0))
+            {
+                if (line.StartsWith("WARN ")) DcWarn.Add(log, DcWarn.Id.Menu, line.Substring(5));
+                else log.AppendLine(line);
+            }
+        }
+
+        // after MA: where the 'Drink Can' submenu (the menu with the Take out toggle) is in the built Expression Menu — missing or
+        //   there twice is a WARN. The log gets a second block, the record (written by Build) gets the menu path and those warnings
+        static void CheckMenu(BuildContext ctx)
+        {
+            var st = ctx.GetState<MenuState>();
+            if (st.Rec == null || st.Target == null) return;   // no can, not built (not humanoid), or the build stopped before the menu
+            var log = new StringBuilder();
+            log.AppendLine($"[{System.DateTime.Now:yyyy-MM-dd HH:mm:ss}] Pyrite9 Drink Can {Version} — {ctx.AvatarRootObject.name} (after Modular Avatar)");
+            var rec = st.Rec;
+            try
+            {
+                var desc = ctx.AvatarRootObject.GetComponent<VRCAvatarDescriptor>();
+                if (desc == null || desc.expressionsMenu == null) log.AppendLine("menu check: no Expression Menu — skipped");
+                else
+                {
+                    var lines = new StringBuilder();
+                    var paths = KitMenuBuild.CheckMenu(desc.expressionsMenu, KitMenuBuild.ControlsParameter(Out), st.Target, MenuWhat, lines);
+                    rec.menuChecked = true;
+                    rec.menuPath = paths.Count > 0 ? paths[0] : "";
+                    foreach (var line in lines.ToString().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0))
+                    {
+                        log.AppendLine(line);
+                        if (!line.StartsWith("WARN ")) continue;
+                        var text = line.Substring(5);
+                        rec.warnings.Add(text);
+                        rec.warnKeys.Add(DcWarn.Key(DcWarn.Id.Menu, text));
+                        Debug.LogWarning("[Pyrite9 Drink Can] " + line);
+                    }
+                }
+            }
+            catch (System.Exception e)
+            {
+                log.AppendLine("EXCEPTION " + e);
+                Debug.LogException(e);
+            }
+            KitBuildLog.Write(log.ToString());
+            DcBuildRecord.Put(rec);
         }
 
         // a missing icon only leaves that menu slot blank — noted in the log, not a warning

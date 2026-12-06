@@ -1,6 +1,6 @@
 # Pyrite9 Drink Can
 
-Version 0.1.1 (2026-10-25)
+Version 0.2.0 (2026-12-06)
 
 A drink can gimmick for VRChat avatars. Drop the prefab into any humanoid avatar — when you build, it fits the can to that avatar's hand.
 Take it out, open the tab, drink it sip by sip and throw the empty can away.
@@ -20,14 +20,17 @@ Take it out, open the tab, drink it sip by sip and throw the empty can away.
 
 ## Requirements
 
-- Unity 2022.3 (VRChat)
-- VRChat SDK – Avatars 3.10 or later
-- Modular Avatar
-- NDMF (Non-Destructive Modular Framework)
-- lilToon 2.x (VPM or `.unitypackage`)
+| Package | Minimum | Tested |
+|---|---|---|
+| Unity | 2022.3 | 2022.3.22f1 |
+| VRChat SDK – Avatars | 3.10.5 | 3.10.5 |
+| Modular Avatar | 1.17.1 | 1.17.1 · 1.18.7 |
+| NDMF (Non-Destructive Modular Framework) | 1.13.1 | 1.13.1 · 1.14.8 |
+| lilToon | 2.3.4 | 2.3.4 · 2.4.1 |
 
-Tested with: Unity 2022.3.22f1, VRChat SDK Avatars 3.10.5, Modular Avatar 1.18.7, NDMF 1.14.8, lilToon 2.3.4 and 2.4.1 (also in a new, empty avatar project).
-Older versions (including lilToon 1.x) and preview (alpha / beta) versions have not been tested.
+The minimum is the oldest version actually tested. Older versions and preview versions (alpha / beta) are not tested.
+
+lilToon 2.x works as the VPM or the `.unitypackage` version (also tested in a new, empty avatar project). lilToon 1.x is not tested.
 
 - The can adds about 24,000 triangles and up to 7 material slots, even while it is put away, so your Performance Rank may drop (details in "Notes").
 - If you also upload an Android / Quest version of the same avatar, delete the `DrinkCan` object before building for Android (turning it off is not enough).
@@ -59,7 +62,7 @@ At build time your avatar's hands and head are measured to set the can's size (f
 
 ## Expression Menu
 
-A single submenu **Drink Can** is added to the main menu (labels follow **Menu language**):
+A single submenu **Drink Can** is added — to the main menu unless you choose another place (see "Choosing where the menu goes"). Labels follow **Menu language**:
 
 | Item | Type | Parameter | What it does |
 |---|---|---|---|
@@ -70,6 +73,20 @@ A single submenu **Drink Can** is added to the main menu (labels follow **Menu l
 
 Synced parameters: **12 bits** (`Out`, `Opened`, `Level`, `Drink`, `SwapHand`, all under `Pyrite9/DrinkCan/`). An avatar can have up to 256 bits; if it goes over, the SDK will not upload.
 Nothing is saved — reloading the avatar puts the can away. The other parameters (`OpenBtn`, contacts, sensors) are local only.
+
+## Choosing where the menu goes
+
+By default the **Drink Can** submenu goes at the top (root) of the avatar's Expression Menu. To put it inside another menu, use the inspector's **Menu** section:
+
+1. Select the `DrinkCan` object. Under **Avatar menu** the inspector shows this avatar's Expression Menu as a tree, with each menu's item count (n/8).
+2. **Click the menu** you want (✓ marks the one in use). Menu assets and Modular Avatar **MA Menu Item** submenus (Submenu Source: Children, or Menu Asset) can both be picked.
+3. The **Install to** row shows what you picked. Clear it (the field's ⊙ picker → None, or select it and press Delete) to go back to the root. You can also drag an Expression Menu asset onto the row.
+4. Play or Build & Test, then check **Menu** in **Last build** (e.g. `Root / Clothes / Drink Can`).
+
+- This is an Editor setting, read when the avatar is built. It changes where the submenu is in the menu, not how the can works in game or what others see.
+- Pick a menu that is in this avatar's Expression Menu. With any other menu the submenu is left out — the inspector warns before the build, and **Last build** after it.
+- If a menu already has 8 items, Modular Avatar moves the overflow into a "More" submenu.
+- If the picked MA Menu Item is deleted or put under an EditorOnly object, the submenu goes to the root and **Last build** shows a warning.
 
 ## How it works in game
 
@@ -95,6 +112,7 @@ Names as shown in the inspector with Menu language EN (the tooltip name in brack
 | Basics | Menu language | `EN` / `日本語` / `한국어` — menu labels (applied at build) and the inspector's language. Default EN |
 | | Spawn hand | Right hand (default) / Left hand — the hand the can appears in. **Switch hand** in the menu changes it while playing; reloading the avatar goes back to this one |
 | | Hand pose — Close the fingers round the can (Grip Hand Pose) | On (default): while holding, that hand's fingers close around the can, and finger tracking of that hand pauses. Off: the fingers stay free |
+| Menu | Install to (Install To / Install To Object) | Where the **Drink Can** submenu goes: a menu in this avatar's Expression Menu, or an MA Menu Item submenu picked in the **Avatar menu** tree below it. Empty (default) = the root. Applied at build (see "Choosing where the menu goes") |
 | Can | Size (Size Preset) | 350 (66 × 122 mm, default) / 500 (66 × 168) / 250 slim (53 × 133) / 190 coffee (53 × 104) / Custom — fills in Height and Diameter |
 | | Height, Diameter | mm (height 60–220, diameter 45–90). Changing them switches Size to Custom. Double-click a gauge to reset it to the preset value |
 | | Label (Label Texture) | The image wrapped around the straight body. **Empty = plain aluminium.** **Open template** opens the drawing template for the chosen size, **Label guide** the guide (see "Drawing a label") |
@@ -118,7 +136,7 @@ The inspector also shows (in the Menu language):
 
 - **Version**: once a day it asks GitHub for the latest version and tells you when a newer one is out (see Notes).
 - **Preview in hand**: builds a copy of the avatar with the current settings and puts the can in its hand (takes a few seconds). Scene view only, never saved to the scene. **While it is on, the original avatar is hidden in the Scene view**; turning it off puts everything back. Press **Refresh** after changing settings.
-- **Last build**: the avatar, the time, the can scale, hand lengths, spawn hand, sips and warnings from the last Play, Build & Test, upload or Preview in hand, with buttons for the build log and this README. **OK** folds a warning you have seen for that avatar.
+- **Last build**: the avatar, the time, the can scale, hand lengths, spawn hand, sips, where the menu went and warnings from the last Play, Build & Test, upload or Preview in hand, with buttons for the build log and this README. **OK** folds a warning you have seen for that avatar.
 - **Changelog**: this version's changes (read from this README).
 
 ## Drawing a label
@@ -152,7 +170,8 @@ The Console shows the warnings in English (except `Build failed`, which appears 
 | `… DrinkCan components — only the first one is built` | Use only one can per avatar. Delete the extra one. |
 | `Build failed: …` (Last build), with a red error in the Console | The can is missing or incomplete; the rest of the avatar still builds. Please send the red error and `Logs/Pyrite9_DrinkCan_build.txt` (see "Contact"). |
 | `Material template missing …`, `liquid mask material not found`, `particle shader not found`, `foam texture missing`, `sound … not found`, `throw particle mesh not made`, `no metal material` | Files of the package are missing or the prefab was edited. Delete the can from the avatar and drag `DrinkCan.prefab` in again; if that does not help, import the package again. |
-| The Drink Can menu does not appear | The prefab is outside the avatar, or the build stopped with a "… — not built" warning (see above). After fixing, build and upload again. |
+| The Drink Can menu does not appear | The prefab is outside the avatar, or the build stopped with a "… — not built" warning (see above). If you changed **Install to**, look inside that menu. After fixing, build and upload again. |
+| `… is not in the built Expression Menu`, `Install to …` | The submenu did not go where you chose (it went to the root, or was left out). In the inspector's **Menu** section, pick a menu from the **Avatar menu** tree, or clear **Install to**. |
 | The menu is in English | Set **Menu language** in the inspector and build again. |
 | `Drink` does nothing | Open the can first (`Open`, or in VR the other hand's index finger on the tab). An empty can cannot be drunk — take out a new one. |
 | Swinging does not throw the can | Only an **empty** can is thrown by swinging (wait a second after the last sip). Any can is thrown by turning `Take out` off. |
@@ -168,13 +187,14 @@ The Console shows the warnings in English (except `Build failed`, which appears 
 
 ## Updating / removing
 
-- **Update:** import the new package over the old one (leave everything checked and press Import). Your settings are kept — they are stored on the `DrinkCan` object in your scene. Do not change files inside `Assets/Pyrite9/DrinkCan/` (prefab, materials, templates) — an update overwrites them. Keep your own labels and exported `.json` files in your own folder.
+- **Update:** import the new package over the old one (leave everything checked and press Import) — from 0.1.x to 0.2.0 too. Your settings are kept (the menu stays at the root until you pick a place) — they are stored on the `DrinkCan` object in your scene. Do not change files inside `Assets/Pyrite9/DrinkCan/` (prefab, materials, templates) — an update overwrites them. Keep your own labels and exported `.json` files in your own folder.
 - **Remove from an avatar:** delete the `DrinkCan` object from the avatar. Turning the object off in the Hierarchy does **not** remove the can from the build.
 - **Remove from the project:** remove the can from your avatars first, then delete the `Assets/Pyrite9/DrinkCan/` folder. If an avatar still shows "Missing (Mono Script)" on a `DrinkCan` object, delete that object — the SDK does not upload with missing scripts.
 - The inspector reads its changelog from this README — keep the README files in the package folder.
 
 ## Changelog
 
+- **0.2.0** (2026-12-06): You can choose where the Drink Can submenu goes — the inspector's new **Menu** section shows the avatar's menu as a tree; click a menu (an Expression Menu, or a Modular Avatar MA Menu Item submenu) to put it there. Empty = the root, as before. **Last build** shows where it went and warns when it did not get there. The inspector's shared parts (header, version check, Last build, Changelog) moved to a common base used by Pyrite9's gimmicks; the can itself is unchanged, and a build with the menu left empty makes the same avatar as 0.1.1. Requirements are now a table, with each minimum set to the oldest version actually tested (VRChat SDK 3.10.5, Modular Avatar 1.17.1, NDMF 1.13.1, lilToon 2.3.4).
 - **0.1.1** (2026-10-25): Fixed the package not importing — the 0.1.0 file replaced on 2026-10-25 did nothing when imported. No changes to the can itself.
 - **0.1.0** (2026-10-24): First release.
 

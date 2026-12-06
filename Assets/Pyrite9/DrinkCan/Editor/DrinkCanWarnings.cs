@@ -12,7 +12,8 @@ namespace Pyrite9.DrinkCan
     public static class DcWarn
     {
         public enum Id { NotHumanoid, BoneMissing, NoVisemes, HandsDiffer, NoHandBones, NoSkin, NoHandVerts, PoseNotFit, HandSinks, ManyCans, NoMaterial, BuildFailed,
-            NoThrowMesh, NoMaskMaterial, NoParticleShader, NoMetal, NoFoamTexture, NoSound }
+            NoThrowMesh, NoMaskMaterial, NoParticleShader, NoMetal, NoFoamTexture, NoSound,
+            Menu }   // Menu (0.2.0): a menu install place line from the Kit (KitMenuBuild) — kept as its English text, with a hint (Hint)
         const char Sep = '\u001f';
 
         static List<string> current;
@@ -25,7 +26,20 @@ namespace Pyrite9.DrinkCan
         public static void Add(StringBuilder log, Id id, params string[] args)
         {
             log?.AppendLine("WARN " + Text(0, id, args));
-            current?.Add(id + Sep.ToString() + string.Join(Sep.ToString(), args));
+            current?.Add(Key(id, args));
+        }
+
+        // the key a record keeps for a warning ("id␟value␟value…")
+        public static string Key(Id id, params string[] args) => id + Sep.ToString() + string.Join(Sep.ToString(), args);
+
+        // a short line under a recorded warning in a language — what to do (null = none). Menu lines are English as the Kit
+        // writes them; the hint points at the MENU section
+        public static string Hint(int l, string key)
+        {
+            if (key == null || !key.StartsWith(nameof(Id.Menu) + Sep)) return null;
+            return l == 1 ? "インスペクターの「メニュー」でインストール先を確認してください。"
+                : l == 2 ? "인스펙터 '메뉴'에서 설치 위치를 확인하세요."
+                : "Check Install to in the inspector's MENU section.";
         }
 
         // a recorded key in a language (0 English, 1 Japanese, 2 Korean = DrinkCanMenuLanguage); null if it cannot be read
@@ -123,6 +137,8 @@ namespace Pyrite9.DrinkCan
                     return T($"sound {A(a, 0)} not found (Sounds folder missing?) — built without it",
                         $"効果音 {A(a, 0)} が見つかりません（Sounds フォルダーがない？）— その音なしで作りました",
                         $"효과음을 못 찾았습니다({A(a, 0)}, Sounds 폴더가 없나요?) — 그 소리 없이 만들었습니다");
+                case Id.Menu:
+                    return A(a, 0);   // the Kit's line, English in every language (the hint is in the menu language)
             }
             return id.ToString();
         }

@@ -1,72 +1,48 @@
-// Pyrite9 Drink Can — last build per avatar (inspector section 'Last build')
-//   The build plugin writes Library/Pyrite9DrinkCan/last_builds.json keyed by avatar name.
-//   Library is per project and outside git, so nothing is left in the user's assets. A failed read counts as 'no record'.
+// Pyrite9 Drink Can — last build per avatar (inspector section 'Last build'), on the Kit's KitBuildRecord (0.2.0~).
+//   The build plugin writes Library/Pyrite9DrinkCan/last_builds.json keyed by avatar name — the same file as before the Kit
+//   (KitBuildRecord.Dir = "Library/Pyrite9" + Id). Library is per project and outside git, so nothing is left in the user's
+//   assets. A failed read counts as 'no record'.
+//   The entry keeps its own 'fitted' (records written before the Kit have only that): Put copies it to the Kit's 'built'.
 #if UNITY_EDITOR
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using UnityEngine;
+using Pyrite9.DrinkCan.Kit;
 
 namespace Pyrite9.DrinkCan
 {
     public static class DcBuildRecord
     {
-        public const string Dir = "Library/Pyrite9DrinkCan";
-        public const string FilePath = Dir + "/last_builds.json";
-        const int MaxEntries = 32;
+        public static string Dir => KitBuildRecord.Dir;
+        public static string FilePath => KitBuildRecord.FilePath;
 
         [System.Serializable]
-        public class Entry
+        public class Entry : KitBuildEntry
         {
-            public string avatar;
-            public string time;          // yyyy-MM-dd HH:mm:ss
-            public string version;
             public bool fitted;          // the can was built (humanoid avatar found)
             public float canScale;
             public float bodyScale;      // grip offsets are in metres x this (the preview moves the can by it)
             public float handLengthR, handLengthL;   // m
             public int hand;             // DrinkCanHand (spawn hand)
             public int sips;
-            public List<string> warnings = new List<string>();   // English, as in the build log
             public List<string> warnKeys = new List<string>();   // the same as DcWarn keys (shown in the menu language); empty in older records
+            // menu install place (0.2.0): where the build put the 'Drink Can' submenu (KitMenuBuild.Place: "" = the root,
+            // "menu 'X'", "MA Menu Item 'X'") and where it really is in the built Expression Menu (KitMenuBuild.CheckMenu: the
+            // path of control names down to the submenu, "" = not found). menuChecked = false: no check ran (not built, or a
+            // record from before 0.2.0)
+            public string menuTarget = "";
+            public string menuPath = "";
+            public bool menuChecked;
         }
 
-        [System.Serializable]
-        class Store { public List<Entry> entries = new List<Entry>(); }
+        public static string CleanName(string n) => KitBuildRecord.CleanName(n);
 
-        public static string CleanName(string n) => n == null ? "" : n.Replace("(Clone)", "").Trim();
+        public static Entry Get(string avatar) => KitBuildRecord<Entry>.Get(avatar);
 
-        static Store Load()
-        {
-            try
-            {
-                if (File.Exists(FilePath)) return JsonUtility.FromJson<Store>(File.ReadAllText(FilePath)) ?? new Store();
-            }
-            catch { }
-            return new Store();
-        }
-
-        public static Entry Get(string avatar)
-        {
-            var n = CleanName(avatar);
-            return Load().entries.FirstOrDefault(e => e.avatar == n);
-        }
-
-        public static long Stamp() { try { return File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath).Ticks : 0; } catch { return 0; } }
+        public static long Stamp() => KitBuildRecord.Stamp();
 
         public static void Put(Entry e)
         {
-            try
-            {
-                e.avatar = CleanName(e.avatar);
-                var st = Load();
-                st.entries.RemoveAll(x => x.avatar == e.avatar);
-                st.entries.Insert(0, e);
-                if (st.entries.Count > MaxEntries) st.entries.RemoveRange(MaxEntries, st.entries.Count - MaxEntries);
-                Directory.CreateDirectory(Dir);
-                File.WriteAllText(FilePath, JsonUtility.ToJson(st, true));
-            }
-            catch (System.Exception ex) { Debug.LogWarning("[Pyrite9 Drink Can] build record not saved: " + ex.Message); }
+            e.built = e.fitted;
+            KitBuildRecord<Entry>.Put(e);
         }
     }
 }

@@ -1,150 +1,86 @@
-// Pyrite9 Drink Can — DrinkCan inspector (UI Toolkit, design 'Assay' — same look and layout as the wheelchair's WheelchairRootEditor)
-//   about + features (fold) · preview in hand (DcHoldPreview) · 01 basics (menu language, spawn hand) · 02 can (size, label)
-//   · 03 drink (colour, sips) · 04 sound (open / gulp / landing volume gauges) · 05 fine tuning (gauge + value: drag the gauge,
-//   double-click resets) · 06 hand pose (muscle gauges, fingers in a fold; the preview's hand follows them) · 07 last build
-//   (DcBuildRecord) · 08 changelog (fold — this version's line, read from the README '변경 기록 / Changelog / 更新履歴' section). Fold state in EditorPrefs.
-//   Text follows the menu language. Tooltips start with the English name the README uses (Spawn Hand etc.).
-//   Style: DrinkCanInspector.uss next to this script — without it everything still works (Unity's default look).
-//   Button groups and value labels refresh in place every 300 ms (rebuilding would drop a gauge drag).
+// Pyrite9 Drink Can — DrinkCan inspector (UI Toolkit, design 'Assay') on the Kit's KitInspector (0.2.0~, Editor/Kit — stamped
+//   from the Kit project, not edited here). The Kit draws the header (glyph, PYRITE9 / Drink Can, version + update check), the
+//   about block, LAST BUILD's frame, CHANGELOG and the shared controls (button groups, gauges, checks, folds, warnings); this file
+//   fills in the can:
+//   about + features (fold) + preview in hand (DcHoldPreview) · 01 basics (menu language, spawn hand) · 02 menu (install place —
+//   Kit MenuInstall, one row: a menu asset or an MA Menu Item submenu, and the avatar's menu tree) · 03 can (size, label)
+//   · 04 drink (colour, sips) · 05 sound (open / gulp / landing volume gauges) · 06 fine tuning (gauge + value: drag the gauge,
+//   double-click resets) · 07 hand pose (muscle gauges, fingers in a fold; the preview's hand follows them) · 08 last build
+//   (DcBuildRecord) · 09 changelog (fold — this version's line, read from the README '변경 기록 / Changelog / 更新履歴' section).
+//   Fold state in EditorPrefs. Text follows the menu language. Tooltips start with the English name the README uses (Spawn Hand etc.).
+//   Style: the Kit's KitInspector.uss, then DrinkCanInspector.uss next to this script (the preview bar) — without them everything
+//   still works (Unity's default look). Button groups and value labels refresh in place every 300 ms (rebuilding would drop a gauge drag).
 #if UNITY_EDITOR
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Pyrite9.DrinkCan.Kit;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using VRC.SDK3.Avatars.Components;
+using VRC.SDK3.Avatars.ScriptableObjects;
 
 namespace Pyrite9.DrinkCan
 {
     [CustomEditor(typeof(DrinkCan))]
-    public class DrinkCanEditor : Editor
+    public class DrinkCanEditor : KitInspector
     {
-        static readonly Color Gold = new Color32(0xE2, 0xCE, 0x74, 0xFF);
-
-        VisualElement root;
-        int lang = -1;
-        string key;
-        int secNo;
-        readonly List<System.Action> live = new List<System.Action>();
-        string Num() => (++secNo).ToString("00");
-
-        // ---------------------------------------------------------------- text (English / Japanese / Korean = DrinkCanMenuLanguage order)
-        static string T(int l, string en, string jp, string ko) => l == 1 ? jp : l == 2 ? ko : en;
-
         DrinkCan Can => (DrinkCan)target;
 
-        public override VisualElement CreateInspectorGUI()
-        {
-            root = new VisualElement();
-            root.AddToClassList("dc-root");
-            var dir = EditorDir();
-            var uss = dir != null ? AssetDatabase.LoadAssetAtPath<StyleSheet>(dir + "/DrinkCanInspector.uss") : null;
-            if (uss != null) root.styleSheets.Add(uss);
-            Build();
-            root.schedule.Execute(Poll).Every(300);
-            System.Action onChange = () => { if (root.panel != null) Build(); };
-            DcHoldPreview.Changed += onChange;
-            DcUpdateCheck.Changed += onChange;
-            root.RegisterCallback<DetachFromPanelEvent>(_ => { DcHoldPreview.Changed -= onChange; DcUpdateCheck.Changed -= onChange; });
-            DcUpdateCheck.CheckIfDue();
-            return root;
-        }
+        // ---------------------------------------------------------------- what the Kit asks for
+        protected override int Lang => (int)Can.menuLanguage;
+        protected override string StyleSheetName => "DrinkCanInspector.uss";
+        // a typed number past a gauge's ends stays as typed (as before the Kit — the build clamps where it matters)
+        protected override bool ClampTypedDefault => false;
+        // the OK state of a build warning: Drink Can's own prefix from before the Kit (Pyrite9DrinkCan.WarnOk.), so folded ones stay folded
+        protected override string WarnOkPrefix => "Pyrite9DrinkCan.WarnOk.";
 
-        // rebuild only for what changes the layout; everything else refreshes in place
-        string Key()
+        // rebuild for what changes the layout (the Kit adds the language and the build record); everything else refreshes in place
+        protected override string KeyExtra()
         {
             var c = Can;
-            return $"{(int)c.menuLanguage}|{DcBuildRecord.Stamp()}|{DcHoldPreview.Stale(c)}|{(c.labelTexture != null ? c.labelTexture.GetInstanceID() : 0)}"
+            return $"{DcHoldPreview.Stale(c)}|{(c.labelTexture != null ? c.labelTexture.GetInstanceID() : 0)}"
                  + $"|{c.metalMaterial != null}{c.labelMaterial != null}{c.liquidMaterial != null}";
         }
 
-        void Poll()
+        protected override IEnumerable<VisualElement> Sections()
         {
-            if (target == null) return;
-            serializedObject.UpdateIfRequiredOrScript();
-            if (Key() != key) { Build(); return; }
-            foreach (var a in live) a();
+            yield return BasicSection();
+            yield return MenuSection();
+            yield return CanSection();
+            yield return DrinkSection();
+            yield return SoundSection();
+            yield return TuningSection();
+            yield return HandPoseSection();
         }
 
-        void Build()
+        // the preview in hand starting, stopping or finishing a build redraws the whole inspector (its bar and the hand pose warning)
+        public override VisualElement CreateInspectorGUI()
         {
-            serializedObject.Update();
-            lang = (int)Can.menuLanguage;
-            key = Key();
-            secNo = 0;
-            live.Clear();
-            root.Clear();
-            root.Add(Header());
-            var body = new VisualElement(); body.AddToClassList("dc-body");
-            root.Add(body);
-            body.Add(AboutSection());
-            body.Add(PreviewBar());
-            body.Add(Divider());
-            body.Add(BasicSection());
-            body.Add(Divider());
-            body.Add(CanSection());
-            body.Add(Divider());
-            body.Add(DrinkSection());
-            body.Add(Divider());
-            body.Add(SoundSection());
-            body.Add(Divider());
-            body.Add(TuningSection());
-            body.Add(Divider());
-            body.Add(HandPoseSection());
-            body.Add(Divider());
-            body.Add(BuildSection());
-            body.Add(Divider());
-            body.Add(ChangelogSection());
-            root.Bind(serializedObject);
+            var ui = base.CreateInspectorGUI();
+            System.Action onChange = () => { if (root.panel != null) Build(); };
+            bool subscribed = false;
+            void Subscribe() { if (!subscribed) { DcHoldPreview.Changed += onChange; subscribed = true; } }
+            Subscribe();
+            root.RegisterCallback<AttachToPanelEvent>(_ => { if (subscribed) return; Subscribe(); onChange(); });
+            root.RegisterCallback<DetachFromPanelEvent>(_ => { if (subscribed) { DcHoldPreview.Changed -= onChange; subscribed = false; } });
+            return ui;
         }
 
-        // ---------------------------------------------------------------- header
-        VisualElement Header()
-        {
-            var h = new VisualElement(); h.AddToClassList("dc-header");
-            var left = new VisualElement(); left.AddToClassList("dc-header__left");
-            var glyph = new VisualElement(); glyph.AddToClassList("dc-glyph");
-            glyph.generateVisualContent += DrawGlyph;
-            left.Add(glyph);
-            var titles = new VisualElement(); titles.AddToClassList("dc-header__titles");
-            titles.Add(Label("PYRITE9", "dc-kicker"));
-            titles.Add(Label("Drink Can", "dc-title"));
-            left.Add(titles);
-            h.Add(left);
-            h.Add(VersionBox());
-            return h;
-        }
+        protected override string Intro() => T(lang, "Drop it into a humanoid avatar — it fits itself to that avatar's hand when you build. Your scene is not changed.",
+            "ヒューマノイドのアバターに入れるだけで、ビルド時にそのアバターの手に合わせます。シーンは変わりません。",
+            "휴머노이드 아바타에 넣기만 하면 빌드할 때 그 아바타의 손에 맞춰집니다. 씬은 바뀌지 않습니다.");
 
-        // version + new version check (DcUpdateCheck): click the version to check again, click the new-version line for the release page
-        VisualElement VersionBox()
-        {
-            var box = new VisualElement(); box.AddToClassList("dc-versionbox");
-            var ver = Label("v" + DrinkCanConst.Version, "dc-version");
-            ver.tooltip = T(lang, "Click to check for updates", "クリックで更新を確認", "누르면 새 버전 확인");
-            ver.RegisterCallback<ClickEvent>(_ => DcUpdateCheck.Check());
-            box.Add(ver);
-            Label st;
-            switch (DcUpdateCheck.Current)
-            {
-                case DcUpdateCheck.State.Checking: st = Label(T(lang, "checking…", "確認中…", "확인 중…"), "dc-update"); break;
-                case DcUpdateCheck.State.Latest: st = Label(T(lang, "up to date", "最新", "최신"), "dc-update"); break;
-                case DcUpdateCheck.State.Failed: st = Label(T(lang, "couldn't check", "確認できません", "확인 못 함"), "dc-update"); break;
-                case DcUpdateCheck.State.Newer:
-                    st = Label(T(lang, DcUpdateCheck.LatestTag + " available", DcUpdateCheck.LatestTag + " があります", DcUpdateCheck.LatestTag + " 있음"), "dc-update");
-                    st.AddToClassList("dc-update--new");
-                    st.tooltip = DcUpdateCheck.LatestUrl;
-                    st.RegisterCallback<ClickEvent>(_ => Application.OpenURL(DcUpdateCheck.LatestUrl));
-                    break;
-                default: st = null; break;
-            }
-            if (st != null) box.Add(st);
-            return box;
-        }
+        protected override string OutsideAvatarNote() => T(lang, "Put the can inside an avatar (under the object with the VRC Avatar Descriptor).",
+            "アバターの中（VRC Avatar Descriptor のオブジェクトの下）に入れてください。",
+            "아바타 안(VRC Avatar Descriptor가 있는 오브젝트 밑)에 넣어 주세요.");
+
+        protected override KitBuildEntry Record(string avatar) => DcBuildRecord.Get(avatar);
 
         // can side view (34x34): top ellipse with the tab, body sides, bottom half-ellipse
-        static void DrawGlyph(MeshGenerationContext mgc)
+        protected override void DrawGlyph(MeshGenerationContext mgc)
         {
             var p = mgc.painter2D;
             p.strokeColor = Gold;
@@ -175,7 +111,8 @@ namespace Pyrite9.DrinkCan
 
         // ---------------------------------------------------------------- about + features
         // short inspector text (the README 'Features' section is longer). Change both together.
-        static readonly string[][] Features =
+        protected override string[][] Features => FeatureList;
+        static readonly string[][] FeatureList =
         {
             new[] { "Take out, open and drink — menu buttons on desktop; in VR open the tab with your other index finger and drink by raising the can to your mouth",
                     "取り出す・開ける・飲む — デスクトップはメニューのボタン、VR は反対の手の人差し指でプルタブを起こし、缶を口に当てて飲む",
@@ -206,52 +143,12 @@ namespace Pyrite9.DrinkCan
                     "모두에게 보임 — 동기화 12 bit" },
         };
 
-        VisualElement AboutSection()
+        // the Kit's about block (intro + features fold), then the preview bar — before the first divider, as before the Kit
+        protected override VisualElement AboutSection()
         {
-            var sec = new VisualElement(); sec.AddToClassList("dc-section");
-            sec.Add(Label(T(lang, "Drop it into a humanoid avatar — it fits itself to that avatar's hand when you build. Your scene is not changed.",
-                "ヒューマノイドのアバターに入れるだけで、ビルド時にそのアバターの手に合わせます。シーンは変わりません。",
-                "휴머노이드 아바타에 넣기만 하면 빌드할 때 그 아바타의 손에 맞춰집니다. 씬은 바뀌지 않습니다."), "dc-intro"));
-            var list = new VisualElement(); list.AddToClassList("dc-features");
-            foreach (var f in Features)
-            {
-                var row = new VisualElement(); row.AddToClassList("dc-feature");
-                var dot = new VisualElement(); dot.AddToClassList("dc-feature__dot"); row.Add(dot);
-                row.Add(Label(f[Mathf.Clamp(lang, 0, 2)], "dc-feature__text"));
-                list.Add(row);
-            }
-            sec.Add(Fold("Pyrite9DC.ShowFeatures", true, T(lang, "FEATURES", "機能", "기능"), list));
-            return sec;
-        }
-
-        // fold: click the head (small title + chevron), state in EditorPrefs
-        static VisualElement Fold(string prefKey, bool defaultOpen, string title, VisualElement content)
-        {
-            var box = new VisualElement(); box.AddToClassList("dc-fold");
-            var head = new VisualElement(); head.AddToClassList("dc-fold__head");
-            head.Add(Label(title, "dc-fold__title"));
-            var chev = new VisualElement(); chev.AddToClassList("dc-fold__chevron");
-            bool open = EditorPrefs.GetBool(prefKey, defaultOpen);
-            chev.generateVisualContent += mgc =>
-            {
-                var p = mgc.painter2D;
-                p.strokeColor = new Color32(0x7D, 0x83, 0x91, 0xFF); p.lineWidth = 1.5f; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
-                p.BeginPath();
-                if (open) { p.MoveTo(new Vector2(2f, 4f)); p.LineTo(new Vector2(5f, 7f)); p.LineTo(new Vector2(8f, 4f)); }
-                else { p.MoveTo(new Vector2(4f, 2f)); p.LineTo(new Vector2(7f, 5f)); p.LineTo(new Vector2(4f, 8f)); }
-                p.Stroke();
-            };
-            head.Add(chev);
-            box.Add(head);
-            box.Add(content);
-            content.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
-            head.RegisterCallback<ClickEvent>(_ =>
-            {
-                open = !open;
-                EditorPrefs.SetBool(prefKey, open);
-                content.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
-                chev.MarkDirtyRepaint();
-            });
+            var box = new VisualElement();
+            box.Add(base.AboutSection());
+            box.Add(PreviewBar());
             return box;
         }
 
@@ -330,33 +227,30 @@ namespace Pyrite9.DrinkCan
             return sec;
         }
 
-        // check + text. The checkmark is drawn by hand (Unity's default image covers the gold fill)
-        static VisualElement Check(string path, string text)
+        // ---------------------------------------------------------------- 02 menu (install place, Kit MenuInstall)
+        // one 'Install to' row (a menu asset, or the MA Menu Item picked in the tree), the avatar's Expression Menu as a tree (click a
+        // menu to put the 'Drink Can' submenu there) and a warning saying what the build would do. Both empty = the root (as before).
+        // installTo is a ScriptableObject field (the runtime assembly has no SDK3A reference): the asset field is held to
+        // Expression Menus here, so the picker and a drop only take those
+        static readonly string[] MenuWhat = { "the 'Drink Can' submenu", "「ドリンク缶」サブメニュー", "'음료 캔' 하위 메뉴" };
+
+        VisualElement MenuSection()
         {
-            var box = new VisualElement(); box.AddToClassList("dc-check");
-            var tg = new Toggle { bindingPath = path };
-            tg.AddToClassList("dc-toggle");
-            var mark = tg.Q(className: "unity-toggle__checkmark");
-            if (mark != null)
+            var sec = MenuInstallSection("installTo", "installToObject", MenuWhat, oneRow: true);
+            var assetField = sec.Query<ObjectField>().ToList().FirstOrDefault(f => f.bindingPath == "installTo");
+            void HoldType()
             {
-                mark.generateVisualContent += mgc =>
-                {
-                    if (!tg.value) return;
-                    var p = mgc.painter2D;
-                    p.strokeColor = new Color32(0x15, 0x17, 0x1C, 0xFF);
-                    p.lineWidth = 2f; p.lineCap = LineCap.Round; p.lineJoin = LineJoin.Round;
-                    p.BeginPath();
-                    p.MoveTo(new Vector2(3.5f, 7.5f)); p.LineTo(new Vector2(6.5f, 10.5f)); p.LineTo(new Vector2(11.5f, 4.5f));
-                    p.Stroke();
-                };
-                tg.RegisterValueChangedCallback(_ => mark.MarkDirtyRepaint());
+                if (assetField != null && assetField.objectType != typeof(VRCExpressionsMenu)) assetField.objectType = typeof(VRCExpressionsMenu);
             }
-            box.Add(tg);
-            box.Add(Label(text, "dc-check__text"));
-            return box;
+            HoldType();
+            live.Add(HoldType);   // binding sets the field's type from the property (ScriptableObject) — put it back
+            sec.Add(Note(T(lang, "Empty: the root of the Expression Menu. Click a menu in the tree to put the 'Drink Can' submenu there.",
+                "空ならExpression Menu のルート。ツリーのメニューをクリックすると「ドリンク缶」サブメニューをそこに入れます。",
+                "비우면 Expression Menu 루트. 트리에서 메뉴를 누르면 '음료 캔' 하위 메뉴가 거기 들어갑니다.")));
+            return sec;
         }
 
-        // ---------------------------------------------------------------- 02 can
+        // ---------------------------------------------------------------- 03 can
         VisualElement CanSection()
         {
             var sec = Section(Num(), T(lang, "CAN", "缶", "캔"), "mm");
@@ -376,8 +270,7 @@ namespace Pyrite9.DrinkCan
 
             // label texture + open the template
             var lrow = new VisualElement(); lrow.AddToClassList("dc-field-row");
-            var obj = new ObjectField { bindingPath = "labelTexture", objectType = typeof(Texture2D), allowSceneObjects = false };
-            obj.AddToClassList("dc-field");
+            var obj = ObjectField("labelTexture", typeof(Texture2D));
             lrow.Add(obj);
             var tb = new Button(() => { var tpl = TemplatePath(); if (tpl != null) EditorUtility.OpenWithDefaultApp(tpl); })
                 { text = T(lang, "Open template", "テンプレートを開く", "템플릿 열기") };
@@ -430,34 +323,18 @@ namespace Pyrite9.DrinkCan
             return p;
         }
 
-        // ---------------------------------------------------------------- 03 drink
+        // ---------------------------------------------------------------- 04 drink
         VisualElement DrinkSection()
         {
             var sec = Section(Num(), T(lang, "DRINK", "飲み物", "음료"), null);
             var grid = new VisualElement(); grid.AddToClassList("dc-rows");
             sec.Add(grid);
-            var color = new ColorField { bindingPath = "liquidColor", showAlpha = false };
-            color.AddToClassList("dc-field");
+            var color = ColorField("liquidColor");
             grid.Add(Row(T(lang, "Drink colour", "飲み物の色", "액체 색"),
                 "Liquid Color — " + T(lang, "Seen through the opening.", "飲み口から見える色。", "마시는 입구로 보이는 색."), color));
 
-            var step = new VisualElement(); step.AddToClassList("dc-stepper");
-            var value = Label("", "dc-stepper__value");
-            void Bump(int d)
-            {
-                var p = serializedObject.FindProperty("sips");
-                p.intValue = Mathf.Clamp(p.intValue + d, 3, 10);
-                serializedObject.ApplyModifiedProperties();
-                value.text = p.intValue.ToString();
-            }
-            var minus = new Button(() => Bump(-1)) { text = "−" }; minus.AddToClassList("dc-button");
-            var plus = new Button(() => Bump(1)) { text = "+" }; plus.AddToClassList("dc-button");
-            step.Add(minus); step.Add(value); step.Add(plus);
-            void ShowSips() => value.text = serializedObject.FindProperty("sips").intValue.ToString();
-            ShowSips();
-            live.Add(ShowSips);
             grid.Add(Row(T(lang, "Sips", "飲む回数", "모금 수"),
-                "Sips — " + T(lang, "Sips until the can is empty (3–10).", "空になるまでの回数（3〜10）。", "빌 때까지 모금 수(3~10)."), step));
+                "Sips — " + T(lang, "Sips until the can is empty (3–10).", "空になるまでの回数（3〜10）。", "빌 때까지 모금 수(3~10)."), Stepper("sips", 3, 10)));
 
             grid.Add(Row(T(lang, "Foam", "泡", "거품"),
                 "Foam — " + T(lang, "Beer head: a foam layer on the drink and foam welling up when opened. Fizz: droplets when opened (cola, cider). None: no foam.",
@@ -465,8 +342,7 @@ namespace Pyrite9.DrinkCan
                     "맥주 거품: 액체 위 거품층 + 딸 때 넘치는 거품. 탄산: 딸 때 튀는 방울(콜라·사이다). 없음: 거품 없음."),
                 Seg("foam", new[] { (int)DrinkCanFoam.None, (int)DrinkCanFoam.Bubbles, (int)DrinkCanFoam.Head },
                     new[] { T(lang, "None", "なし", "없음"), T(lang, "Fizz", "炭酸", "탄산"), T(lang, "Beer head", "ビールの泡", "맥주 거품") })));
-            var foamColor = new ColorField { bindingPath = "foamColor", showAlpha = false };
-            foamColor.AddToClassList("dc-field");
+            var foamColor = ColorField("foamColor");
             var foamRow = Row(T(lang, "Foam colour", "泡の色", "거품 색"),
                 "Foam Color — " + T(lang, "The foam layer and the foam / droplets when opened.", "泡の層と、開けたときの泡・しぶきの色。", "거품층과 딸 때 거품·방울의 색."), foamColor);
             grid.Add(foamRow);
@@ -476,7 +352,7 @@ namespace Pyrite9.DrinkCan
             return sec;
         }
 
-        // ---------------------------------------------------------------- 04 sound
+        // ---------------------------------------------------------------- 05 sound
         VisualElement SoundSection()
         {
             var sec = Section(Num(), T(lang, "SOUND", "サウンド", "소리"), null);
@@ -497,7 +373,7 @@ namespace Pyrite9.DrinkCan
             return sec;
         }
 
-        // ---------------------------------------------------------------- 05 fine tuning
+        // ---------------------------------------------------------------- 06 fine tuning
         VisualElement TuningSection()
         {
             var sec = Section(Num(), T(lang, "FINE TUNING", "微調整", "미세 조정"), "m");
@@ -532,7 +408,7 @@ namespace Pyrite9.DrinkCan
             return sec;
         }
 
-        // ---------------------------------------------------------------- 06 hand pose
+        // ---------------------------------------------------------------- 07 hand pose
         // the holding hand as humanoid muscles (DrinkCan.pose*). The preview in hand re-poses at once; the can's seat is
         // refitted on Refresh / build. An avatar it does not fit gets no pose at build (warning under Last build)
         VisualElement HandPoseSection()
@@ -739,135 +615,26 @@ namespace Pyrite9.DrinkCan
             return true;
         }
 
-        // gauge + value. center = NaN: fills from the left (sizes); otherwise fills from the center (offsets).
-        // drag the gauge to change (snapped to step), double-click resets to def(); gold when not at def()
-        VisualElement GaugeRow(string path, string label, string tip, float min, float max, float center, System.Func<float> def, float step, string format)
-        {
-            bool centered = !float.IsNaN(center);
-            var row = new VisualElement(); row.AddToClassList("dc-offset");
-            row.tooltip = tip;
-            row.Add(Label(label, "dc-label"));
-
-            var gauge = new VisualElement(); gauge.AddToClassList("dc-gauge");
-            var track = new VisualElement(); track.AddToClassList("dc-gauge__track"); gauge.Add(track);
-            var zero = new VisualElement(); zero.AddToClassList("dc-gauge__zero"); gauge.Add(zero);
-            if (!centered) zero.style.display = DisplayStyle.None;
-            var fill = new VisualElement(); fill.AddToClassList("dc-gauge__fill"); gauge.Add(fill);
-            var knob = new VisualElement(); knob.AddToClassList("dc-gauge__knob"); gauge.Add(knob);
-            row.Add(gauge);
-
-            var field = new FloatField { bindingPath = path, formatString = format };
-            field.AddToClassList("dc-value");
-            row.Add(field);
-
-            float ToT(float v)
-            {
-                v = Mathf.Clamp(v, min, max);
-                if (!centered) return (v - min) / (max - min);
-                return v < center ? 0.5f * (v - min) / (center - min) : 0.5f + 0.5f * (v - center) / (max - center);
-            }
-            float FromT(float t)
-            {
-                t = Mathf.Clamp01(t);
-                if (!centered) return Mathf.Lerp(min, max, t);
-                return t < 0.5f ? Mathf.Lerp(min, center, t * 2f) : Mathf.Lerp(center, max, t * 2f - 1f);
-            }
-            void Show()
-            {
-                var prop = serializedObject.FindProperty(path);
-                if (prop == null) return;
-                float v = prop.floatValue;
-                float t = ToT(v);
-                float from = centered ? 0.5f : 0f;
-                fill.style.left = Length.Percent(Mathf.Min(t, from) * 100f);
-                fill.style.width = Length.Percent(Mathf.Abs(t - from) * 100f);
-                knob.style.left = Length.Percent(t * 100f);
-                row.EnableInClassList("dc-offset--on", Mathf.Abs(v - def()) > step * 0.5f);
-            }
-            field.RegisterValueChangedCallback(_ => Show());
-            Show();
-            live.Add(Show);
-
-            void Set(float v)
-            {
-                v = Mathf.Clamp(Mathf.Round(v / step) * step, min, max);
-                var prop = serializedObject.FindProperty(path);
-                if (Mathf.Approximately(prop.floatValue, v)) return;
-                prop.floatValue = v;
-                serializedObject.ApplyModifiedProperties();
-                Show();
-            }
-            bool drag = false;
-            void SetFrom(Vector2 local)
-            {
-                float w = gauge.contentRect.width;
-                if (w < 1f) return;
-                Set(FromT(local.x / w));
-            }
-            gauge.RegisterCallback<PointerDownEvent>(e =>
-            {
-                if (e.button != 0) return;
-                if (e.clickCount == 2) { Set(def()); return; }
-                drag = true; gauge.CapturePointer(e.pointerId); SetFrom(e.localPosition);
-            });
-            gauge.RegisterCallback<PointerMoveEvent>(e => { if (drag) SetFrom(e.localPosition); });
-            gauge.RegisterCallback<PointerUpEvent>(e => { drag = false; gauge.ReleasePointer(e.pointerId); });
-            return row;
-        }
-
-        // button group bound to an int/enum property; the 'on' item refreshes in place (Poll)
-        VisualElement Seg(string path, int[] values, string[] names, bool small = false)
-        {
-            var seg = new VisualElement(); seg.AddToClassList("dc-seg");
-            if (small) seg.AddToClassList("dc-seg--small");
-            var items = new List<(Button b, int v)>();
-            void Refresh()
-            {
-                var prop = serializedObject.FindProperty(path);
-                if (prop == null) return;
-                foreach (var (b, v) in items) b.EnableInClassList("dc-seg__item--on", v == prop.intValue);
-            }
-            for (int i = 0; i < values.Length; i++)
-            {
-                int v = values[i];
-                var b = new Button(() =>
-                {
-                    var prop = serializedObject.FindProperty(path);
-                    prop.intValue = v;
-                    serializedObject.ApplyModifiedProperties();
-                    serializedObject.Update();
-                    Refresh();
-                }) { text = names[i] };
-                b.AddToClassList("dc-seg__item");
-                if (i == 0) b.AddToClassList("dc-seg__item--first");
-                seg.Add(b);
-                items.Add((b, v));
-            }
-            Refresh();
-            live.Add(Refresh);
-            return seg;
-        }
-
-        // ---------------------------------------------------------------- 07 last build
-        VisualElement BuildSection()
+        // ---------------------------------------------------------------- 08 last build
+        // the Kit's frame with the can's facts, its warnings in the menu language (DcWarn keys — a menu install line stays English
+        // with a hint) and the material template check
+        protected override VisualElement BuildSection()
         {
             var can = Can;
-            var desc = can.GetComponentInParent<VRCAvatarDescriptor>(true);
-            var rec = desc != null ? DcBuildRecord.Get(desc.gameObject.name) : null;
-            string meta = rec != null ? $"{rec.avatar} · {ShortTime(rec.time)}" : null;
-            var sec = Section(Num(), T(lang, "LAST BUILD", "最後のビルド", "마지막 빌드"), meta);
+            var avatar = AvatarObject();
+            var rec = avatar != null ? DcBuildRecord.Get(avatar.name) : null;
+            var sec = Section(Num(), T(lang, "LAST BUILD", "最後のビルド", "마지막 빌드"), rec != null ? $"{rec.avatar} · {ShortTime(rec.time)}" : null);
 
-            if (desc == null)
-                sec.Add(Label(T(lang, "Put the can inside an avatar (under the object with the VRC Avatar Descriptor).",
-                    "アバターの中（VRC Avatar Descriptor のオブジェクトの下）に入れてください。",
-                    "아바타 안(VRC Avatar Descriptor가 있는 오브젝트 밑)에 넣어 주세요."), "dc-note"));
+            if (avatar == null)
+                sec.Add(Label(OutsideAvatarNote(), "dc-note"));
             else if (rec == null)
                 sec.Add(Label(T(lang, "No build yet — Play or Build & Test fills this in.",
                     "まだビルドの記録がありません。Play または Build & Test で表示されます。",
                     "아직 빌드 기록이 없습니다. Play 또는 Build & Test 때 채워집니다."), "dc-note"));
             else
             {
-                var grid = new VisualElement(); grid.AddToClassList("dc-facts");
+                var warnings = rec.warnings ?? new List<string>();
+                var grid = Box("dc-facts");
                 sec.Add(grid);
                 if (rec.fitted)
                 {
@@ -880,109 +647,41 @@ namespace Pyrite9.DrinkCan
                     grid.Add(Fact(T(lang, "Spawn hand", "出す手", "꺼내는 손"),
                         rec.hand == (int)DrinkCanHand.Left ? T(lang, "Left", "左手", "왼손") : T(lang, "Right", "右手", "오른손"), null));
                     grid.Add(Fact(T(lang, "Sips", "飲む回数", "모금 수"), rec.sips.ToString(), null));
+                    // where the submenu is in the built Expression Menu (0.2.0 — older records have no check)
+                    if (rec.menuChecked)
+                    {
+                        bool found = !string.IsNullOrEmpty(rec.menuPath);
+                        grid.Add(Fact(T(lang, "Menu", "メニュー", "메뉴"),
+                            found ? T(lang, "Root", "ルート", "루트") + " / " + rec.menuPath.Replace("/", " / ")
+                                  : T(lang, "not in the Expression Menu", "Expression Menu にありません", "Expression Menu에 없음"),
+                            found ? null : "dc-fact__value--warn"));
+                    }
                 }
                 else
                     grid.Add(Fact(T(lang, "Can", "缶", "캔"), T(lang, "not built — needs a humanoid avatar", "作られていません — ヒューマノイドが必要", "안 만들어짐 — 휴머노이드 필요"), "dc-fact__value--gold"));
-                grid.Add(Fact(T(lang, "Warnings", "警告", "경고"), rec.warnings.Count == 0 ? T(lang, "none", "なし", "없음") : rec.warnings.Count.ToString(),
-                    rec.warnings.Count == 0 ? null : "dc-fact__value--warn"));
+                grid.Add(Fact(T(lang, "Warnings", "警告", "경고"), warnings.Count == 0 ? T(lang, "none", "なし", "없음") : warnings.Count.ToString(),
+                    warnings.Count == 0 ? null : "dc-fact__value--warn"));
                 if (rec.version != DrinkCanConst.Version)
                     grid.Add(Fact(T(lang, "Built with", "ビルド時の版", "빌드 버전"), "v" + rec.version + T(lang, " — rebuild", " — 再ビルドを", " — 다시 빌드 필요"), "dc-fact__value--gold"));
                 // in the menu language when the record has the keys (DcWarn), else the English line. OK folds one per avatar
-                bool keyed = rec.warnKeys != null && rec.warnKeys.Count == rec.warnings.Count;
-                for (int i = 0; i < Mathf.Min(6, rec.warnings.Count); i++)
+                bool keyed = rec.warnKeys != null && rec.warnKeys.Count == warnings.Count;
+                for (int i = 0; i < Mathf.Min(6, warnings.Count); i++)
                 {
-                    string w = keyed ? DcWarn.Text(lang, rec.warnKeys[i]) ?? rec.warnings[i] : rec.warnings[i];
-                    sec.Add(Warn(w, rec.avatar + "/" + (keyed ? DcWarn.OkKey(rec.warnKeys[i]) : rec.warnings[i])));
+                    string w = keyed ? DcWarn.Text(lang, rec.warnKeys[i]) ?? warnings[i] : warnings[i];
+                    sec.Add(Warn(w, rec.avatar + "/" + (keyed ? DcWarn.OkKey(rec.warnKeys[i]) : warnings[i]), keyed ? DcWarn.Hint(lang, rec.warnKeys[i]) : null));
                 }
-                if (rec.warnings.Count > 6) sec.Add(Label($"… +{rec.warnings.Count - 6}", "dc-note"));
+                if (warnings.Count > 6) sec.Add(Label($"… +{warnings.Count - 6}", "dc-note"));
             }
             if (can.metalMaterial == null || can.labelMaterial == null || can.liquidMaterial == null)
                 sec.Add(Warn(T(lang, "A material template is empty (Metal / Label / Liquid) — use the prefab from the package.",
                     "マテリアルのテンプレートが空です（Metal / Label / Liquid）— パッケージのプレハブを使ってください。",
                     "머티리얼 템플릿이 비어 있습니다(Metal / Label / Liquid) — 패키지의 프리팹을 쓰세요."),
-                    (desc != null ? desc.gameObject.name : "-") + "/MaterialEmpty"));
-
-            var buttons = new VisualElement(); buttons.AddToClassList("dc-buttons");
-            var logPath = Path.GetFullPath(DrinkCanConst.LogPath);
-            var logBtn = new Button(() => EditorUtility.OpenWithDefaultApp(logPath)) { text = T(lang, "Build log", "ビルドログ", "빌드 로그") };
-            logBtn.AddToClassList("dc-button");
-            logBtn.SetEnabled(File.Exists(logPath));
-            buttons.Add(logBtn);
-            var readme = ReadmePath();
-            var rmBtn = new Button(() => EditorUtility.OpenWithDefaultApp(readme)) { text = "README" };
-            rmBtn.AddToClassList("dc-button");
-            rmBtn.SetEnabled(readme != null);
-            buttons.Add(rmBtn);
-            sec.Add(buttons);
+                    (avatar != null ? avatar.name : "-") + "/MaterialEmpty"));
+            sec.Add(BuildButtons());
             return sec;
         }
-
-        // ---------------------------------------------------------------- 08 changelog
-        VisualElement ChangelogSection()
-        {
-            var readme = ReadmePath();
-            var entries = readme != null ? ReadChangelog(readme) : new List<(string ver, string date, string text)>();
-            var cur = entries.FirstOrDefault(e => e.ver == DrinkCanConst.Version);
-            if (cur.ver == null && entries.Count > 0) cur = entries[0];
-            var sec = Section(Num(), T(lang, "CHANGELOG", "更新履歴", "변경 기록"), cur.ver != null ? "v" + cur.ver + " · " + cur.date : null);
-            var content = new VisualElement();
-            if (cur.ver == null) content.Add(Label(T(lang, "See the README.", "README を見てください。", "README를 보세요."), "dc-note"));
-            else content.Add(Label(cur.text, "dc-changelog"));
-            if (readme != null)
-            {
-                var all = Label(T(lang, "Full changelog — README", "すべての更新履歴 — README", "전체 변경 기록 — README"), "dc-link");
-                all.RegisterCallback<ClickEvent>(_ => EditorUtility.OpenWithDefaultApp(readme));
-                content.Add(all);
-            }
-            sec.Add(Fold("Pyrite9DC.ShowChangelog", true, T(lang, "THIS VERSION", "この版", "이번 버전"), content));
-            return sec;
-        }
-
-        // README '## 변경 기록 / Changelog / 更新履歴' lines "- **0.1.0** (2026-10-21): text" (indented next lines are joined)
-        static List<(string ver, string date, string text)> ReadChangelog(string path)
-        {
-            var list = new List<(string ver, string date, string text)>();
-            try
-            {
-                bool inSec = false;
-                var rx = new System.Text.RegularExpressions.Regex(@"^-\s*\*\*(?<v>[0-9][0-9.]*)\*\*\s*[(（](?<d>[^)）]*)[)）]\s*[:：]\s*(?<t>.*)$");
-                foreach (var line in File.ReadAllLines(path))
-                {
-                    if (line.StartsWith("## ")) { inSec = line.Contains("Changelog") || line.Contains("변경 기록") || line.Contains("更新履歴"); continue; }
-                    if (!inSec) continue;
-                    var m = rx.Match(line.Trim());
-                    if (m.Success) list.Add((m.Groups["v"].Value, m.Groups["d"].Value.Trim(), Plain(m.Groups["t"].Value)));
-                    else if (list.Count > 0 && line.StartsWith("  ") && line.Trim().Length > 0)
-                    {
-                        var last = list[list.Count - 1];
-                        list[list.Count - 1] = (last.ver, last.date, last.text + " " + Plain(line.Trim()));
-                    }
-                }
-            }
-            catch { }
-            return list;
-        }
-
-        static string Plain(string md) => md.Replace("**", "").Replace("`", "");
 
         // ---------------------------------------------------------------- paths
-        string EditorDir()
-        {
-            var script = MonoScript.FromScriptableObject(this);
-            return script != null ? Path.GetDirectoryName(AssetDatabase.GetAssetPath(script)) : null;
-        }
-
-        string PackageDir() { var d = EditorDir(); return d != null ? Path.GetDirectoryName(d) : null; }
-
-        string ReadmePath()
-        {
-            var pkg = PackageDir();
-            if (pkg == null) return null;
-            string name = lang == 1 ? "README_jp.md" : lang == 2 ? "README_ko.md" : "README_en.md";
-            var p = Path.GetFullPath(Path.Combine(pkg, name));
-            return File.Exists(p) ? p : null;
-        }
-
         string TemplatePath()
         {
             var pkg = PackageDir();
@@ -1005,97 +704,6 @@ namespace Pyrite9.DrinkCan
             return File.Exists(p) ? p : null;
         }
 
-        static string ShortTime(string t)
-        {
-            if (!System.DateTime.TryParse(t, out var d)) return t;
-            return d.Date == System.DateTime.Today ? d.ToString("HH:mm") : d.ToString("MM-dd HH:mm");
-        }
-
-        // ---------------------------------------------------------------- shared pieces
-        // warning: orange box with a drawn warning sign (triangle + '!') — has to read as a warning at a glance.
-        // okKey: an OK button folds the box to one dim line, remembered in EditorPrefs (someone who has seen it and adjusted
-        // does not want it shouting every time); the folded line's button opens it again. null = no button
-        VisualElement Warn(string text, string okKey = null)
-        {
-            var box = new VisualElement(); box.AddToClassList("dc-warn");
-            var icon = new VisualElement(); icon.AddToClassList("dc-warn__icon");
-            icon.generateVisualContent += mgc =>
-            {
-                var p = mgc.painter2D;
-                p.fillColor = new Color32(0xFF, 0x8A, 0x4C, 0xFF);
-                p.BeginPath(); p.MoveTo(new Vector2(9f, 1f)); p.LineTo(new Vector2(17.5f, 16.5f)); p.LineTo(new Vector2(0.5f, 16.5f)); p.ClosePath(); p.Fill();
-                p.strokeColor = new Color32(0x3A, 0x1F, 0x14, 0xFF); p.lineWidth = 2f; p.lineCap = LineCap.Round;
-                p.BeginPath(); p.MoveTo(new Vector2(9f, 6.5f)); p.LineTo(new Vector2(9f, 11f)); p.Stroke();
-                p.BeginPath(); p.MoveTo(new Vector2(9f, 13.8f)); p.LineTo(new Vector2(9f, 14f)); p.Stroke();
-            };
-            box.Add(icon);
-            var label = Label(text, "dc-warn__text");
-            box.Add(label);
-            if (okKey == null) return box;
-
-            string pref = "Pyrite9DrinkCan.WarnOk." + okKey;
-            var btn = new Button(); btn.AddToClassList("dc-warn__ok");
-            void Show(bool ok)
-            {
-                box.EnableInClassList("dc-warn--ok", ok);
-                label.tooltip = ok ? text : null;   // folded to one line: the whole text on hover
-                btn.text = ok ? T(lang, "Show", "開く", "펼치기") : T(lang, "OK", "確認", "확인");
-                btn.tooltip = ok ? null : T(lang, "Seen it — fold this warning for this avatar (only the numbers changing keeps it folded; a different warning shows open).",
-                    "確認済み — このアバターのこの警告をたたみます（数値が変わってもたたんだまま、別の警告は開いて出ます）。",
-                    "확인함 — 이 아바타의 이 경고를 접습니다(수치만 바뀌면 접힌 채로, 다른 경고는 펼쳐서 나옵니다).");
-            }
-            btn.clicked += () =>
-            {
-                bool ok = !EditorPrefs.GetBool(pref, false);
-                if (ok) EditorPrefs.SetBool(pref, true); else EditorPrefs.DeleteKey(pref);
-                Show(ok);
-            };
-            Show(EditorPrefs.GetBool(pref, false));
-            box.Add(btn);
-            return box;
-        }
-
-        static Label Label(string text, string cls)
-        {
-            var l = new Label(text);
-            if (cls != null) foreach (var k in cls.Split(' ')) l.AddToClassList(k);
-            return l;
-        }
-
-        static VisualElement Section(string num, string title, string meta)
-        {
-            var sec = new VisualElement(); sec.AddToClassList("dc-section");
-            var head = new VisualElement(); head.AddToClassList("dc-section__head");
-            head.Add(Label(num, "dc-section__num"));
-            head.Add(Label(title, "dc-section__title"));
-            if (meta != null) head.Add(Label(meta, "dc-section__meta"));
-            sec.Add(head);
-            return sec;
-        }
-
-        static VisualElement Divider() { var d = new VisualElement(); d.AddToClassList("dc-divider"); return d; }
-
-        static VisualElement Row(string label, string tip, VisualElement control)
-        {
-            var row = new VisualElement(); row.AddToClassList("dc-row");
-            row.tooltip = tip;
-            row.Add(Label(label, "dc-label"));
-            control.AddToClassList("dc-row__control");
-            row.Add(control);
-            return row;
-        }
-
-        static VisualElement Stack(VisualElement row) { row.AddToClassList("dc-row--stack"); return row; }
-
-        static VisualElement Fact(string label, string value, string valueCls)
-        {
-            var row = new VisualElement(); row.AddToClassList("dc-fact");
-            row.Add(Label(label, "dc-label"));
-            var v = Label(value, "dc-fact__value");
-            if (valueCls != null) v.AddToClassList(valueCls);
-            row.Add(v);
-            return row;
-        }
     }
 }
 #endif
