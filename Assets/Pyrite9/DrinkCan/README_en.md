@@ -194,7 +194,7 @@ The Console shows the warnings in English (except `Build failed`, which appears 
 
 ## Changelog
 
-- **0.2.0** (2026-12-06): You can choose where the Drink Can submenu goes — the inspector's new **Menu** section shows the avatar's menu as a tree; click a menu (an Expression Menu, or a Modular Avatar MA Menu Item submenu) to put it there. Empty = the root, as before. **Last build** shows where it went and warns when it did not get there. The inspector's shared parts (header, version check, Last build, Changelog) moved to a common base used by Pyrite9's gimmicks; the can itself is unchanged, and a build with the menu left empty makes the same avatar as 0.1.1. Requirements are now a table, with each minimum set to the oldest version actually tested (VRChat SDK 3.10.5, Modular Avatar 1.17.1, NDMF 1.13.1, lilToon 2.3.4).
+- **0.2.0** (2026-12-06): You can choose where the Drink Can submenu goes — the inspector's new **Menu** section shows the avatar's menu as a tree; click a menu (an Expression Menu, or a Modular Avatar MA Menu Item submenu) to put it there. Empty = the root, as before. **Last build** shows where it went and warns when it did not get there. The inspector's shared parts (header, version check, Last build, Changelog) moved to a common base used by Pyrite9's gimmicks. Requirements are now a table, with each minimum set to the oldest version actually tested (VRChat SDK 3.10.5, Modular Avatar 1.17.1, NDMF 1.13.1, lilToon 2.3.4).
 - **0.1.1** (2026-10-25): Fixed the package not importing — the 0.1.0 file replaced on 2026-10-25 did nothing when imported. No changes to the can itself.
 - **0.1.0** (2026-10-24): First release.
 
